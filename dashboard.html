@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Team Pulse · Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400&family=Mulish:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+<style>
+  :root {
+    --bg:      #12110f;
+    --surface: #1c1a17;
+    --surface2:#242018;
+    --border:  #2e2b26;
+    --ink:     #f0ebe3;
+    --muted:   #7a746a;
+    --warm:    #c4a882;
+    --stress:  #d4734a;
+    --satisf:  #3d9e82;
+    --accomp:  #8b7ed4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Mulish', sans-serif;
+    background: var(--bg); color: var(--ink);
+    min-height: 100vh; padding: 0 0 60px;
+  }
+
+  .topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 20px 32px;
+    display: flex; align-items: center; justify-content: space-between;
+    position: sticky; top: 0; z-index: 10;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-logo { font-size: 22px; }
+  .brand-name { font-family: 'Lora', serif; font-size: 20px; font-weight: 600; color: var(--ink); }
+  .brand-sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+
+  .refresh-btn {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--warm); border-radius: 10px; padding: 8px 18px;
+    font-family: 'Mulish', sans-serif; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: all .2s; display: flex; align-items: center; gap: 6px;
+  }
+  .refresh-btn:hover { background: var(--border); }
+  .refresh-btn .spin { display: inline-block; }
+  .refresh-btn.loading .spin { animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .content { max-width: 1100px; margin: 0 auto; padding: 32px 24px; }
+  .section-title { font-family: 'Lora', serif; font-size: 18px; color: var(--ink); margin-bottom: 16px; font-weight: 400; }
+
+  .week-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 32px; }
+  .week-bar label { font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 1px; text-transform: uppercase; }
+  .week-select { background: var(--surface); border: 1px solid var(--border); color: var(--ink); border-radius: 10px; padding: 8px 12px; font-family: 'Mulish', sans-serif; font-size: 13px; outline: none; cursor: pointer; }
+
+  .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 32px; }
+  @media (max-width: 600px) { .kpi-row { grid-template-columns: 1fr; } }
+
+  .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 22px 20px; position: relative; overflow: hidden; animation: fadeUp .4s ease both; }
+  .kpi-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; border-radius: 18px 18px 0 0; }
+  .kpi-card.stress::before { background: var(--stress); }
+  .kpi-card.satisf::before { background: var(--satisf); }
+  .kpi-card.accomp::before { background: var(--accomp); }
+
+  .kpi-icon { font-size: 20px; margin-bottom: 10px; display: block; }
+  .kpi-label { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .kpi-score { font-family: 'Lora', serif; font-size: 42px; font-weight: 600; line-height: 1; margin-bottom: 4px; }
+  .kpi-card.stress .kpi-score { color: var(--stress); }
+  .kpi-card.satisf .kpi-score { color: var(--satisf); }
+  .kpi-card.accomp .kpi-score { color: var(--accomp); }
+  .kpi-sub { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .delta { font-weight: 700; }
+  .delta.up { color: #5ec45a; }
+  .delta.down { color: #e05a5a; }
+  .delta.same { color: var(--muted); }
+
+  .chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 24px; margin-bottom: 32px; }
+  .chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+  .chart-legend { display: flex; gap: 16px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+  canvas { width: 100% !important; }
+
+  .table-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; margin-bottom: 32px; }
+  .table-header-row { display: grid; grid-template-columns: 1fr 120px 120px 140px 80px; padding: 12px 20px; border-bottom: 1px solid var(--border); font-size: 10px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
+  .member-row { display: grid; grid-template-columns: 1fr 120px 120px 140px 80px; padding: 14px 20px; border-bottom: 1px solid var(--border); align-items: center; transition: background .15s; animation: fadeUp .3s ease both; }
+  .member-row:last-child { border-bottom: none; }
+  .member-row:hover { background: var(--surface2); }
+
+  .member-name { display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--surface2); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-family: 'Lora', serif; font-size: 13px; color: var(--warm); font-weight: 600; }
+  .name-text { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .emoji-cell { font-size: 22px; }
+  .badge { display: inline-block; padding: 3px 12px; border-radius: 20px; font-size: 12px; font-weight: 700; }
+  .badge-stress { background: rgba(212,115,74,.15); color: var(--stress); }
+  .badge-satisf { background: rgba(61,158,130,.15); color: var(--satisf); }
+  .badge-accomp { background: rgba(139,126,212,.15); color: var(--accomp); }
+  .ts { font-size: 11px; color: var(--muted); }
+
+  .empty { text-align: center; padding: 60px 20px; font-size: 14px; color: var(--muted); }
+  .empty-icon { font-size: 40px; display: block; margin-bottom: 12px; }
+  .empty-title { font-family: 'Lora', serif; font-size: 18px; color: var(--ink); margin-bottom: 8px; }
+
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <span class="brand-logo">🌱</span>
+    <div>
+      <div class="brand-name">Team Pulse</div>
+      <div class="brand-sub">Manager Dashboard</div>
+    </div>
+  </div>
+  <button class="refresh-btn" id="refresh-btn" onclick="loadData()">
+    <span class="spin">↻</span> Refresh
+  </button>
+</div>
+
+<div class="content" id="content">
+  <div class="empty">
+    <span class="empty-icon">⏳</span>
+    <div class="empty-title">Loading data…</div>
+  </div>
+</div>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyDlCPRFbqvpydiEYlXxpOzwtF6hf2AfkmM",
+  authDomain: "team-pulse-44bfa.firebaseapp.com",
+  projectId: "team-pulse-44bfa",
+  storageBucket: "team-pulse-44bfa.firebasestorage.app",
+  messagingSenderId: "829050094811",
+  appId: "1:829050094811:web:5d11cf25d85e0f566438fe"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+let allRecords = [], trendChart = null, selectedWeek = null;
+
+function getWeekKey(date = new Date()) {
+  const d = new Date(date);
+  d.setHours(0,0,0,0);
+  d.setDate(d.getDate() + 4 - (d.getDay() || 7));
+  const y = d.getFullYear();
+  const yearStart = new Date(y, 0, 1);
+  const w = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return `${y}-W${String(w).padStart(2,'0')}`;
+}
+
+function weekLabel(key) {
+  const [yr, wk] = key.split('-W');
+  const d = new Date(parseInt(yr), 0, 1 + (parseInt(wk) - 1) * 7);
+  return d.toLocaleDateString('en-IN', { day:'numeric', month:'short' });
+}
+
+function avg(arr) { return arr.length ? +(arr.reduce((a,b)=>a+b,0)/arr.length).toFixed(2) : null; }
+
+function deltaArrow(curr, prev) {
+  if (prev === null || curr === null) return '';
+  const diff = curr - prev;
+  if (Math.abs(diff) < 0.1) return `<span class="delta same">→ 0.0</span>`;
+  return `<span class="delta ${diff>0?'up':'down'}">${diff>0?'↑':'↓'} ${Math.abs(diff).toFixed(1)}</span>`;
+}
+
+async function loadData() {
+  const btn = document.getElementById('refresh-btn');
+  btn.classList.add('loading');
+  try {
+    const snap = await db.collection('checkins').orderBy('ts','asc').get();
+    allRecords = snap.docs.map(d => ({id:d.id,...d.data()}));
+    render();
+  } catch(e) {
+    console.error(e);
+    document.getElementById('content').innerHTML = `<div class="empty"><span class="empty-icon">⚠️</span><div class="empty-title">Could not load data</div><p>Check your Firebase config and Firestore rules.</p></div>`;
+  } finally { btn.classList.remove('loading'); }
+}
+
+function render() {
+  const content = document.getElementById('content');
+  if (!allRecords.length) {
+    content.innerHTML = `<div class="empty"><span class="empty-icon">📊</span><div class="empty-title">No check-ins yet</div><p>Share checkin.html with your team.</p></div>`;
+    return;
+  }
+
+  const weekMap = {};
+  allRecords.forEach(r => {
+    if (!weekMap[r.week]) weekMap[r.week] = {stress:[],satisfaction:[],accomplishment:[],members:[]};
+    weekMap[r.week].stress.push(r.stress);
+    weekMap[r.week].satisfaction.push(r.satisfaction);
+    weekMap[r.week].accomplishment.push(r.accomplishment);
+    weekMap[r.week].members.push(r);
+  });
+
+  const weeks = Object.keys(weekMap).sort();
+  const currentWeek = getWeekKey();
+  if (!selectedWeek || !weekMap[selectedWeek]) selectedWeek = weeks.includes(currentWeek) ? currentWeek : weeks[weeks.length-1];
+
+  const trendData = weeks.map(w => ({
+    week:w, label:weekLabel(w),
+    stress: avg(weekMap[w].stress),
+    wellbeing: avg(weekMap[w].stress.map(v=>6-v)),
+    satisfaction: avg(weekMap[w].satisfaction),
+    accomplishment: avg(weekMap[w].accomplishment),
+    count: weekMap[w].members.length
+  }));
+
+  const selIdx = weeks.indexOf(selectedWeek);
+  const selData = trendData[selIdx];
+  const prevData = selIdx > 0 ? trendData[selIdx-1] : null;
+
+  const kpis = [
+    {cls:'stress',icon:'🧠',label:'Wellbeing',score:selData.wellbeing,prev:prevData?.wellbeing??null,sub:selData.stress<=2?'Low stress 😌':selData.stress<=3?'Manageable 😐':selData.stress<=4?'High stress 😟':'Burned out 😩'},
+    {cls:'satisf',icon:'✨',label:'Satisfaction',score:selData.satisfaction,prev:prevData?.satisfaction??null,sub:selData.satisfaction>=4?'Team is happy 😊':selData.satisfaction>=3?'Neutral 😐':'Needs attention 😟'},
+    {cls:'accomp',icon:'🏆',label:'Accomplishment',score:selData.accomplishment,prev:prevData?.accomplishment??null,sub:selData.accomplishment>=4?'Strong output 💪':selData.accomplishment>=3?'Making progress 🙂':'Feeling stuck 😶'}
+  ];
+
+  const weekOptions = [...weeks].reverse().map(w=>`<option value="${w}" ${w===selectedWeek?'selected':''}>${weekLabel(w)} (${weekMap[w].members.length} resp.)</option>`).join('');
+  const kpiCards = kpis.map(k=>`<div class="kpi-card ${k.cls}"><span class="kpi-icon">${k.icon}</span><div class="kpi-label">${k.label}</div><div class="kpi-score">${k.score??'—'}</div><div class="kpi-sub"><span>/5</span>${prevData?deltaArrow(k.score,k.prev):''}</div><div style="margin-top:8px;font-size:12px;color:var(--muted)">${k.sub}</div></div>`).join('');
+
+  const selMembers = weekMap[selectedWeek]?.members||[];
+  const stressE=['😌','🙂','😐','😟','😩'],satisfE=['😞','😕','😐','😊','🤩'],accompE=['😶','🤔','😌','💪','🚀'];
+  const memberRows = selMembers.map(r=>{
+    const tsDate=r.ts?.toDate?r.ts.toDate():null;
+    const tsStr=tsDate?tsDate.toLocaleDateString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+    return `<div class="member-row"><div class="member-name"><div class="avatar">${r.member.charAt(0).toUpperCase()}</div><span class="name-text">${r.member}</span></div><div><span class="emoji-cell">${stressE[r.stress-1]}</span><span class="badge badge-stress">${r.stress}/5</span></div><div><span class="emoji-cell">${satisfE[r.satisfaction-1]}</span><span class="badge badge-satisf">${r.satisfaction}/5</span></div><div><span class="emoji-cell">${accompE[r.accomplishment-1]}</span><span class="badge badge-accomp">${r.accomplishment}/5</span></div><div class="ts">${tsStr}</div></div>`;
+  }).join('')||'<div style="padding:24px 20px;color:var(--muted)">No submissions this week</div>';
+
+  content.innerHTML=`<div class="week-bar"><label>Viewing Week:</label><select class="week-select" id="week-select">${weekOptions}</select><span style="font-size:13px;color:var(--muted)">${selData.count} response${selData.count!==1?'s':''}</span></div><div class="kpi-row">${kpiCards}</div><div class="chart-card"><div class="chart-header"><h2 class="section-title" style="margin:0">Team Trends</h2><div class="chart-legend"><div class="legend-item"><div class="legend-dot" style="background:var(--stress)"></div>Wellbeing</div><div class="legend-item"><div class="legend-dot" style="background:var(--satisf)"></div>Satisfaction</div><div class="legend-item"><div class="legend-dot" style="background:var(--accomp)"></div>Accomplishment</div></div></div><canvas id="trend-chart" height="260"></canvas></div><h2 class="section-title">Team Members &middot; Week of ${weekLabel(selectedWeek)}</h2><div class="table-card"><div class="table-header-row"><span>Member</span><span>🧠 Stress</span><span>✨ Satisfaction</span><span>🏆 Accomplishment</span><span>Submitted</span></div>${memberRows}</div>`;
+
+  document.getElementById('week-select').addEventListener('change',e=>{selectedWeek=e.target.value;render();});
+
+  const ctx=document.getElementById('trend-chart').getContext('2d');
+  if(trendChart)trendChart.destroy();
+  const makeGrad=(ctx,color)=>{const g=ctx.createLinearGradient(0,0,0,260);g.addColorStop(0,color+'44');g.addColorStop(1,color+'00');return g;};
+  trendChart=new Chart(ctx,{type:'line',data:{labels:trendData.map(d=>d.label),datasets:[
+    {label:'Wellbeing',data:trendData.map(d=>d.wellbeing),borderColor:'#d4734a',backgroundColor:makeGrad(ctx,'#d4734a'),borderWidth:2.5,pointRadius:4,fill:true,tension:0.35},
+    {label:'Satisfaction',data:trendData.map(d=>d.satisfaction),borderColor:'#3d9e82',backgroundColor:makeGrad(ctx,'#3d9e82'),borderWidth:2.5,pointRadius:4,fill:true,tension:0.35},
+    {label:'Accomplishment',data:trendData.map(d=>d.accomplishment),borderColor:'#8b7ed4',backgroundColor:makeGrad(ctx,'#8b7ed4'),borderWidth:2.5,pointRadius:4,fill:true,tension:0.35}
+  ]},options:{responsive:true,plugins:{legend:{display:false},tooltip:{backgroundColor:'#1c1a17',borderColor:'#2e2b26',borderWidth:1,titleColor:'#7a746a',bodyColor:'#f0ebe3',padding:12,callbacks:{label:ctx=>` ${ctx.dataset.label}: ${ctx.parsed.y} / 5`}}},scales:{x:{grid:{color:'#2e2b2655'},ticks:{color:'#7a746a'},border:{color:'#2e2b26'}},y:{min:1,max:5,ticks:{stepSize:1,color:'#7a746a'},grid:{color:'#2e2b2655'},border:{color:'#2e2b26'}}}}});
+}
+
+loadData();
+setInterval(loadData,60000);
+</script>
+</body>
+</html>
